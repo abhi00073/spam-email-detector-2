@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spam Email Detector</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="container">
+
+  <!-- ── Header ──────────────────────────────────────────────────────────── -->
+  <header>
+    <div class="logo-icon">🛡️</div>
+    <h1>Spam Detector</h1>
+    <p class="subtitle">// AI-powered email threat analysis</p>
+  </header>
+
+  <!-- ── Input Form ───────────────────────────────────────────────────────── -->
+  <div class="card">
+    <div class="form-group">
+      <label for="sender">Sender Address</label>
+      <input type="text" id="sender" placeholder="e.g. noreply@suspicious-domain.xyz" />
+    </div>
+
+    <div class="form-group">
+      <label for="subject">Subject Line</label>
+      <input type="text" id="subject" placeholder="e.g. YOU HAVE WON $1,000,000!!!" />
+    </div>
+
+    <div class="form-group">
+      <label for="body">Email Body</label>
+      <textarea id="body" placeholder="Paste the email body here…"></textarea>
+    </div>
+
+    <button class="btn-analyze" id="analyzeBtn" onclick="analyzeEmail()">
+      <span class="btn-text">
+        <div class="spinner"></div>
+        <span class="btn-label">⚡ Analyze Email</span>
+      </span>
+    </button>
+
+    <div class="error-msg" id="errorMsg"></div>
+  </div>
+
+  <!-- ── Result Panel ─────────────────────────────────────────────────────── -->
+  <div id="result">
+    <div class="card">
+
+      <!-- Verdict Banner -->
+      <div class="verdict-banner" id="verdictBanner">
+        <div class="verdict-emoji" id="verdictEmoji"></div>
+        <div class="verdict-info">
+          <div class="verdict-label">Verdict</div>
+          <div class="verdict-text" id="verdictText"></div>
+          <div class="verdict-summary" id="verdictSummary"></div>
+        </div>
+      </div>
+
+      <!-- Score Meter -->
+      <div class="score-section">
+        <div class="score-header">
+          <span class="score-title">Risk Score</span>
+          <span class="score-value" id="scoreValue">0/100</span>
+        </div>
+        <div class="meter-track">
+          <div class="meter-fill" id="meterFill"></div>
+        </div>
+      </div>
+
+      <!-- Meta Badges -->
+      <div class="meta-row" id="metaRow"></div>
+
+      <!-- Flags -->
+      <div id="flagsSection">
+        <div class="flags-title">⚠ Detection Flags</div>
+        <div class="flag-list" id="flagList"></div>
+      </div>
+
+      <button class="btn-reset" onclick="resetForm()">↩ Analyze another email</button>
+    </div>
+  </div>
+
+  <!-- ── Footer ───────────────────────────────────────────────────────────── -->
+  <footer>
+    Built with <span>Python Flask</span> + <span>Vanilla JS</span> &nbsp;·&nbsp; Rule-based heuristic engine
+  </footer>
+
+</div>
+
+<script>
+  const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 };
+
+  async function analyzeEmail() {
+    const sender  = document.getElementById('sender').value.trim();
+    const subject = document.getElementById('subject').value.trim();
+    const body    = document.getElementById('body').value.trim();
+    const btn     = document.getElementById('analyzeBtn');
+    const errEl   = document.getElementById('errorMsg');
+
+    // Hide previous results / errors
+    document.getElementById('result').style.display = 'none';
+    errEl.style.display = 'none';
+
+    if (!sender && !subject && !body) {
+      showError('Please fill in at least one field before analyzing.');
+      return;
+    }
+
+    // Loading state
+    btn.classList.add('loading');
+
+    try {
+      const res  = await fetch('/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender, subject, body })
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        showError(data.error || 'Server error. Please try again.');
+        return;
+      }
+
+      renderResult(data);
+
+    } catch (err) {
+      showError('Could not reach the server. Make sure app.py is running.');
+    } finally {
+      btn.classList.remove('loading');
+    }
+  }
+
+  function renderResult(data) {
+    const resultEl = document.getElementById('result');
+
+    // ── Verdict Banner ──
+    const banner  = document.getElementById('verdictBanner');
+    const emojiEl = document.getElementById('verdictEmoji');
+    const textEl  = document.getElementById('verdictText');
+    const sumEl   = document.getElementById('verdictSummary');
+
+    banner.className = 'verdict-banner ' + data.verdict.toLowerCase();
+
+    const icons = { SPAM: '🚨', SUSPICIOUS: '⚠️', SAFE: '✅' };
+    emojiEl.textContent  = icons[data.verdict] || '❓';
+    textEl.textContent   = data.verdict;
+    sumEl.textContent    = data.summary;
+
+    // ── Score Meter ──
+    const fill  = document.getElementById('meterFill');
+    const score = document.getElementById('scoreValue');
+
+    const colors = { SPAM: '#ff3d5a', SUSPICIOUS: '#ffb300', SAFE: '#00e676' };
+    fill.style.background = colors[data.verdict] || '#00e5ff';
+    score.textContent     = `${data.score}/100`;
+    score.style.color     = colors[data.verdict] || '#00e5ff';
+
+    // Animate fill after render
+    requestAnimationFrame(() => {
+      fill.style.width = data.score + '%';
+    });
+
+    // ── Meta Badges ──
+    const metaRow = document.getElementById('metaRow');
+    metaRow.innerHTML = `
+      <div class="badge"><span class="dot" style="color:${colors[data.verdict]}"></span>Confidence: ${data.confidence}</div>
+      <div class="badge"><span class="dot"></span>Flags: ${data.flags.length}</div>
+      <div class="badge"><span class="dot"></span>Score: ${data.score}/100</div>
+    `;
+
+    // ── Flags ──
+    const flagList = document.getElementById('flagList');
+    if (data.flags.length === 0) {
+      flagList.innerHTML = '<div class="no-flags">✓ No suspicious patterns detected</div>';
+    } else {
+      const sorted = [...data.flags].sort((a, b) =>
+        (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3)
+      );
+      flagList.innerHTML = sorted.map(f => `
+        <div class="flag-item">
+          <div class="flag-severity ${f.severity}"></div>
+          <div>
+            <div class="flag-category">${escHtml(f.category)}</div>
+            <div class="flag-detail">${escHtml(f.detail)}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    resultEl.style.display = 'block';
+    resultEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetForm() {
+    document.getElementById('sender').value  = '';
+    document.getElementById('subject').value = '';
+    document.getElementById('body').value    = '';
+    document.getElementById('result').style.display = 'none';
+    document.getElementById('meterFill').style.width = '0';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('errorMsg');
+    el.textContent    = '⚠ ' + msg;
+    el.style.display  = 'block';
+  }
+
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Allow Enter key in subject/sender to trigger analyze
+  ['sender','subject'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') analyzeEmail();
+    });
+  });
+</script>
+
+</body>
+</html>
